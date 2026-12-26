@@ -31,7 +31,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from concurrent.futures import TimeoutError as FuturesTimeout
 from typing import Any
 
-from . import http, log, signals
+from . import dates, http, log, signals
 from .relevance import token_overlap_relevance
 
 SEARCH_URL = "https://www.sov2ex.com/api/search"
@@ -150,6 +150,12 @@ def _int(value: Any) -> int:
         return 0
 
 
+def _topic_date(created: Any) -> str | None:
+    """Return the UTC YYYY-MM-DD day of a topic timestamp, or None when invalid."""
+    parsed = dates.parse_date(created)
+    return parsed.date().isoformat() if parsed is not None else None
+
+
 def parse_v2ex_response(response: dict[str, Any], query: str = "") -> list[dict[str, Any]]:
     """Map SOV2EX topics to engine item dicts (the HN item shape)."""
     items: list[dict[str, Any]] = []
@@ -168,7 +174,7 @@ def parse_v2ex_response(response: dict[str, Any], query: str = "") -> list[dict[
             "title": _clean(topic.get("title")),
             "url": TOPIC_URL.format(id=topic.get("id")),
             "author": str(topic.get("member") or ""),
-            "date": str(topic.get("created") or "")[:10] or None,
+            "date": _topic_date(topic.get("created")),
             "text": content[:TEXT_LIMIT] + "..." if len(content) > TEXT_LIMIT else content,
             "engagement": {"replies": replies},
             "relevance": round(relevance, 2),

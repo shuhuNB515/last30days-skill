@@ -162,6 +162,18 @@ def test_parse_maps_topic_fields():
     assert 0 < item["relevance"] <= 1
 
 
+def test_parse_normalizes_created_dates_to_utc():
+    topics = [
+        _hit(1, "Claude Code offset", created="2026-12-26T02:30:00+08:00")["_source"],
+        _hit(2, "Claude Code epoch", created=1795667778)["_source"],
+        _hit(3, "Claude Code invalid", created="invalid-date-value")["_source"],
+        _hit(4, "Claude Code bad day", created="2026-02-30T08:00:00Z")["_source"],
+        _hit(5, "Claude Code empty", created="")["_source"],
+    ]
+    items = v2ex.parse_v2ex_response({"topics": topics}, query="claude code")
+    assert [item["date"] for item in items] == ["2026-12-25", "2026-11-26", None, None, None]
+
+
 def test_parse_keeps_valid_topics_when_rows_or_counts_are_malformed():
     topics = [
         _hit(1, "Claude Code one", replies="12 replies")["_source"],

@@ -120,6 +120,11 @@ class TestExtractXHashtags(unittest.TestCase):
         result = entity_extract._extract_x_hashtags([])
         self.assertEqual(result, [])
 
+    def test_ignores_url_fragments_hex_colors_and_numeric_ids(self):
+        items = [{"text": "See https://example.com/page#section and https://example.com/#top bg #ffffff fix #123 #2026 #ClaudeCode #3d"}]
+        result = entity_extract._extract_x_hashtags(items)
+        self.assertEqual(result, ["#claudecode", "#3d"])
+
 
 class TestExtractSubreddits(unittest.TestCase):
     def test_basic_subreddit_field(self):
@@ -153,6 +158,17 @@ class TestExtractSubreddits(unittest.TestCase):
         items = [{"subreddit": "r/stripped"}]
         result = entity_extract._extract_subreddits(items)
         self.assertEqual(result, ["stripped"])
+
+    def test_ignores_slash_paths_not_subreddits(self):
+        items = [
+            {
+                "subreddit": "R/LocalLLaMA",
+                "comment_insights": ["see github.com/owner/repo and server/api or https://reddit.com/r/MachineLearning"],
+                "top_comments": [{"excerpt": "check docker/compose and (r/rust)"}],
+            }
+        ]
+        result = entity_extract._extract_subreddits(items)
+        self.assertEqual(result, ["LocalLLaMA", "MachineLearning", "rust"])
 
     def test_empty_input(self):
         result = entity_extract._extract_subreddits([])

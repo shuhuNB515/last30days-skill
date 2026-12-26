@@ -115,6 +115,11 @@ def _extract_x_handles(x_items: List[Dict[str, Any]]) -> List[str]:
     return [h for h, _ in handle_counts.most_common()]
 
 
+_X_HASHTAG = re.compile(r"(?<![A-Za-z0-9_&#/.=])#((?=[A-Za-z0-9_]*[A-Za-z])[A-Za-z0-9_]{2,30})(?![A-Za-z0-9_])")
+_HEX_COLOR = re.compile(r"^[0-9a-f]{6}(?:[0-9a-f]{2})?$", re.IGNORECASE)
+_SUBREDDIT_REF = re.compile(r"(?<![A-Za-z0-9_])[rR]/([A-Za-z0-9_]{2,30})(?![A-Za-z0-9_])")
+
+
 def _extract_x_hashtags(x_items: List[Dict[str, Any]]) -> List[str]:
     """Extract and rank #hashtags from X results.
 
@@ -124,8 +129,9 @@ def _extract_x_hashtags(x_items: List[Dict[str, Any]]) -> List[str]:
 
     for item in x_items:
         text = item.get("text", "")
-        tags = re.findall(r'#(\w{2,30})', text)
-        for tag in tags:
+        for tag in _X_HASHTAG.findall(text):
+            if _HEX_COLOR.fullmatch(tag):
+                continue
             hashtag_counts[tag.lower()] += 1
 
     return [f"#{t}" for t, _ in hashtag_counts.most_common()]
@@ -143,19 +149,17 @@ def _extract_subreddits(reddit_items: List[Dict[str, Any]]) -> List[str]:
     sub_counts = Counter()
 
     for item in reddit_items:
-        sub = item.get("subreddit", "").strip().removeprefix("r/")
+        sub = re.sub(r"^[rR]/", "", item.get("subreddit", "").strip())
         if sub:
             sub_counts[sub] += 1
 
         for insight in item.get("comment_insights", []):
-            cross_refs = re.findall(r'r/(\w{2,30})', insight)
-            for ref in cross_refs:
+            for ref in _SUBREDDIT_REF.findall(insight):
                 sub_counts[ref] += 1
 
         for comment in item.get("top_comments", []):
             excerpt = comment.get("excerpt", "")
-            cross_refs = re.findall(r'r/(\w{2,30})', excerpt)
-            for ref in cross_refs:
+            for ref in _SUBREDDIT_REF.findall(excerpt):
                 sub_counts[ref] += 1
 
     return [sub for sub, _ in sub_counts.most_common()]

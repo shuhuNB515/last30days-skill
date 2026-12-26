@@ -1,0 +1,1 @@
+Entity extraction now anchors `#hashtag` and `r/subreddit` patterns so URL fragments, 6/8-digit hex colors, numeric IDs, and slash paths like `owner/repo` or `server/api` no longer take supplemental search slots.

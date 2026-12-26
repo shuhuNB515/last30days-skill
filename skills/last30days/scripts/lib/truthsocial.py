@@ -10,7 +10,7 @@ import re
 import sys
 from typing import Any, Dict, List, Optional
 
-from . import auth_safety, http, log
+from . import auth_safety, dates, http, log
 
 TRUTHSOCIAL_SEARCH_URL = "https://truthsocial.com/api/v2/search"
 
@@ -43,14 +43,11 @@ def _extract_core_subject(topic: str) -> str:
 
 
 def _parse_date(status: Dict[str, Any]) -> Optional[str]:
-    """Parse date from Mastodon status to YYYY-MM-DD.
+    """Parse date from Mastodon status to a UTC YYYY-MM-DD day.
 
     Mastodon uses ISO 8601 format in created_at field.
     """
-    val = status.get("created_at")
-    if val and isinstance(val, str) and len(val) >= 10:
-        return val[:10]
-    return None
+    return dates.iso_day(status.get("created_at"))
 
 
 def search_truthsocial(

@@ -84,6 +84,14 @@ class TestParseDate(unittest.TestCase):
     def test_none_value(self):
         self.assertIsNone(truthsocial._parse_date({"created_at": None}))
 
+    def test_timezone_offset_uses_utc_day(self):
+        self.assertEqual(truthsocial._parse_date({"created_at": "2026-12-25T23:30:00-05:00"}), "2026-12-26")
+        self.assertEqual(truthsocial._parse_date({"created_at": "2026-12-26T02:30:00+08:00"}), "2026-12-25")
+
+    def test_invalid_long_string_returns_none(self):
+        self.assertIsNone(truthsocial._parse_date({"created_at": "not-a-date-at-all"}))
+        self.assertIsNone(truthsocial._parse_date({"created_at": "2026-02-30T12:00:00Z"}))
+
 
 class TestDepthConfig(unittest.TestCase):
     """Test depth configuration."""

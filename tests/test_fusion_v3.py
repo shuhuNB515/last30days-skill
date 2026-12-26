@@ -753,3 +753,14 @@ class HackerNewsDuplicateSubmissionTests(unittest.TestCase):
         out = fusion.collapse_duplicate_urls([first, second])
 
         self._assert_unmerged(out)
+
+    def test_youtube_nocookie_embed_variants(self):
+        for url in (
+            "https://youtube-nocookie.com/embed/dQw4w9WgXcQ",
+            "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ/extra",
+            "https://m.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0",
+        ):
+            with self.subTest(url=url):
+                self.assertEqual("dQw4w9WgXcQ", fusion.youtube_video_id_from_url(url))
+        self.assertIsNone(fusion.youtube_video_id_from_url("https://www.youtube-nocookie.com/embed/"))
+

@@ -77,9 +77,10 @@ def youtube_video_id_from_url(url: str) -> str | None:
     if netloc == "youtu.be":
         seg = path.lstrip("/").split("/", 1)[0]
         vid = seg or None
-    elif parsed.netloc.lower() in ("youtube-nocookie.com", "www.youtube-nocookie.com"):
+    elif parsed.netloc.lower() in ("youtube-nocookie.com", "www.youtube-nocookie.com", "m.youtube-nocookie.com"):
         if path.startswith("/embed/"):
-            vid = path.removeprefix("/embed/")
+            parts = path.strip("/").split("/")
+            vid = parts[1] if len(parts) >= 2 else None
     elif netloc == "youtube.com":
         if path == "/watch":
             vals = parse_qs(parsed.query).get("v")

@@ -14,6 +14,7 @@ by that merge. It imports nothing from the rest of the engine.
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass, field
 from typing import Any, Iterable
@@ -178,22 +179,33 @@ def score_pending(metadata: dict[str, Any] | None) -> bool:
 
 def comment_key(comment: dict[str, Any]) -> str:
     """A comment's identity: its id, the last segment of its permalink, or its text."""
-    cid = str(comment.get("id") or "").strip().removeprefix("t1_")
+    cid = str(comment.get("id") or "").strip().lower().removeprefix("t1_")
     if cid:
         return cid
-    link = str(comment.get("permalink") or comment.get("url") or "")
-    segments = [s for s in urlsplit(link).path.split("/") if s]
-    if len(segments) >= 2 and "comments" in segments:
-        after = segments[segments.index("comments") + 1:]
-        if len(after) >= 3:
-            return after[2].lower()
+    link = str(comment.get("permalink") or comment.get("url") or "").strip()
+    if link:
+        try:
+            path = urlsplit(link).path
+        except ValueError:
+            path = ""
+        segments = [s for s in path.split("/") if s]
+        lower_segments = [s.lower() for s in segments]
+        if len(segments) >= 2 and "comments" in lower_segments:
+            after = segments[lower_segments.index("comments") + 1:]
+            if len(after) >= 3:
+                return after[2].lower()
     text = str(comment.get("excerpt") or comment.get("body") or comment.get("text") or "")
     return " ".join(text.split())[:80].lower()
 
 
 def _comment_order(comment: dict[str, Any]) -> tuple:
     score = comment.get("score")
-    scored = isinstance(score, (int, float)) and not isinstance(score, bool) and not comment.get("score_pending")
+    scored = (
+        isinstance(score, (int, float))
+        and not isinstance(score, bool)
+        and math.isfinite(score)
+        and not comment.get("score_pending")
+    )
     return (0, -score) if scored else (1, 0)
 
 

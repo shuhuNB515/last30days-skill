@@ -505,3 +505,27 @@ def test_enrichment_stops_waiting_at_its_time_limit(monkeypatch):
     release.set()
     assert elapsed < 2
     assert not items[0].metadata.get("top_comments")
+
+
+def test_published_at_with_timezone_offset_uses_utc_day(monkeypatch):
+    _install(monkeypatch, FakeApi(tags={"rust": [
+        # 2026-10-12T04:30:00Z -> outside window ending 2026-10-11
+        _article(1, "Rust late offset", tags=("rust",), published="2026-10-11T23:30:00-05:00"),
+        # 2026-10-11T20:30:00Z -> inside window ending 2026-10-11
+        _article(2, "Rust in-window offset", tags=("rust",), published="2026-10-12T01:30:00+05:00"),
+        # 2026-09-10T23:30:00Z -> before window starting 2026-09-11
+        _article(3, "Rust before-start offset", tags=("rust",), published="2026-09-11T01:30:00+02:00"),
+    ]}))
+    result = devto.search_devto("rust", "2026-09-11", "2026-10-11", tags=["rust"], search_query="")
+    assert [article["id"] for article in result["articles"]] == [2]
+    parsed = devto.parse_devto_response(result, query="rust")
+    assert parsed[0]["date"] == "2026-10-11"
+
+
+def test_malformed_published_at_is_normalized_to_none():
+    bad = _article(10, "Rust malformed date", tags=("rust",), published="not-a-date")
+    assert devto._published(bad) is None
+    assert devto._in_window(bad, "2026-09-11", "2026-10-11") is True
+    parsed = devto.parse_devto_response({"articles": [bad]}, query="rust")
+    assert parsed[0]["date"] is None
+

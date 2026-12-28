@@ -1,0 +1,1 @@
+Fixed `telegram.parse_channel_handle` to reject private `+` invite links, private `/c/` channel links, and bare `t.me/` or `t.me/s/` URLs instead of returning placeholder strings, and to normalize `telegram.me/` and `t.me/@handle` URLs.

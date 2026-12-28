@@ -47,11 +47,13 @@ def parse_channel_handle(raw: str) -> str:
     Accepts:
         - bare username: aipost
         - @handle: @aipost
-        - t.me URL: https://t.me/aipost
+        - t.me / telegram.me URL: https://t.me/aipost
         - t.me/s preview URL: https://t.me/s/aipost
 
     Rejects (raises InvalidChannelHandle):
-        - joinchat links: https://t.me/joinchat/xxxxx
+        - private invite links: https://t.me/joinchat/xxxxx, https://t.me/+xxxxx
+        - private channel links: https://t.me/c/1234567890/42
+        - bare Telegram root/preview URLs without a channel: https://t.me/, https://t.me/s/
         - numeric -100 supergroup IDs: -1001234567890
 
     Returns:
@@ -66,28 +68,50 @@ def parse_channel_handle(raw: str) -> str:
             f"Numeric supergroup IDs are not supported: {handle}"
         )
 
-    if handle.startswith("@"):
-        handle = handle[1:]
-        if not handle:
-            raise InvalidChannelHandle("Empty handle after @ prefix")
-        return handle
-
     url_match = re.match(
-        r"(?:https?://)?(?:www\.)?t\.me/(?:s/)?([^/?#]+)",
+        r"^(?:https?://)?(?:www\.)?(?:t|telegram)\.me(?:/([^?#]*))?(?:[?#].*)?$",
         handle,
         re.IGNORECASE,
     )
     if url_match:
-        extracted = url_match.group(1)
-        if extracted.lower() == "joinchat":
+        path = (url_match.group(1) or "").strip("/")
+        segments = [seg for seg in path.split("/") if seg]
+        if segments and segments[0].lower() == "s":
+            segments = segments[1:]
+        if not segments:
+            raise InvalidChannelHandle(f"Missing channel handle in URL: {raw}")
+        extracted = segments[0]
+        if extracted.startswith("@"):
+            extracted = extracted[1:]
+        if not extracted:
+            raise InvalidChannelHandle(f"Empty channel handle in URL: {raw}")
+        if extracted.lower() == "joinchat" or extracted.startswith("+"):
             raise InvalidChannelHandle(
-                f"Private joinchat links are not supported: {raw}"
+                f"Private invite links are not supported: {raw}"
+            )
+        if extracted.lower() == "c":
+            raise InvalidChannelHandle(
+                f"Private channel links are not supported: {raw}"
             )
         return extracted
 
-    if "joinchat" in handle.lower():
+    if handle.startswith("@"):
+        handle = handle[1:]
+        if not handle:
+            raise InvalidChannelHandle("Empty handle after @ prefix")
+        if handle.lstrip("-").isdigit() and handle.startswith("-100"):
+            raise InvalidChannelHandle(
+                f"Numeric supergroup IDs are not supported: {raw}"
+            )
+        if "joinchat" in handle.lower() or handle.startswith("+"):
+            raise InvalidChannelHandle(
+                f"Private invite links are not supported: {raw}"
+            )
+        return handle
+
+    if "joinchat" in handle.lower() or handle.startswith("+"):
         raise InvalidChannelHandle(
-            f"Private joinchat links are not supported: {raw}"
+            f"Private invite links are not supported: {raw}"
         )
 
     return handle

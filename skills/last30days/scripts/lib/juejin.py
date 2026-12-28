@@ -87,7 +87,9 @@ def _post(url: str, body: dict[str, Any], deadline: float | None = None) -> dict
 
 
 def _int(value: Any) -> int:
-    """Parse a count or id, treating malformed or negative input as absent."""
+    """Parse a count or id, treating malformed, boolean, or negative input as absent."""
+    if isinstance(value, bool):
+        return 0
     try:
         return max(0, int(value or 0))
     except (TypeError, ValueError, OverflowError):
@@ -99,16 +101,21 @@ def _clean(text: Any) -> str:
 
 
 def _tags(row: dict[str, Any]) -> list[str]:
-    return [str(tag.get("tag_name")) for tag in row.get("tags") or [] if isinstance(tag, dict) and tag.get("tag_name")]
+    tags = row.get("tags")
+    if not isinstance(tags, list):
+        return []
+    return [str(tag.get("tag_name")) for tag in tags if isinstance(tag, dict) and tag.get("tag_name")]
 
 
 def _article_text(row: dict[str, Any]) -> str:
-    info = row.get("article_info") or {}
+    info = row.get("article_info")
+    info = info if isinstance(info, dict) else {}
     return " ".join([str(info.get("title") or ""), str(info.get("brief_content") or ""), " ".join(_tags(row))])
 
 
 def _engagement(row: dict[str, Any]) -> dict[str, int]:
-    info = row.get("article_info") or {}
+    info = row.get("article_info")
+    info = info if isinstance(info, dict) else {}
     return {
         "likes": _int(info.get("digg_count")),
         "comments": _int(info.get("comment_count")),
@@ -214,10 +221,19 @@ def search_juejin(
 def parse_juejin_response(response: dict[str, Any], query: str = "") -> list[dict[str, Any]]:
     """Map Juejin articles to engine item dicts (the HN item shape)."""
     items: list[dict[str, Any]] = []
-    for row in response.get("articles") or []:
-        info = row.get("article_info") or {}
-        author = row.get("author_user_info") or {}
-        article_id = str(row.get("article_id") or info.get("article_id"))
+    articles = response.get("articles") if isinstance(response, dict) else None
+    if not isinstance(articles, list):
+        return items
+    for row in articles:
+        if not isinstance(row, dict):
+            continue
+        info = _obj(row.get("article_info"))
+        author = _obj(row.get("author_user_info"))
+        category = _obj(row.get("category"))
+        raw_id = row.get("article_id") or info.get("article_id")
+        article_id = str(raw_id).strip() if raw_id is not None and not isinstance(raw_id, bool) else ""
+        if not article_id:
+            continue
         engagement = _engagement(row)
         likes, comments = engagement["likes"], engagement["comments"]
         content_score = token_overlap_relevance(query, _article_text(row)) if query else 0.5
@@ -237,7 +253,7 @@ def parse_juejin_response(response: dict[str, Any], query: str = "") -> list[dic
             "why_relevant": "Juejin article (search)",
             "metadata": {
                 "tags": _tags(row),
-                "category": str((row.get("category") or {}).get("category_name") or ""),
+                "category": str(category.get("category_name") or ""),
                 "author_id": str(author.get("user_id") or info.get("user_id") or ""),
             },
         })
@@ -245,8 +261,13 @@ def parse_juejin_response(response: dict[str, Any], query: str = "") -> list[dic
 
 
 def _comment_date(created: Any) -> str:
+    if isinstance(created, bool):
+        return ""
     try:
-        return datetime.datetime.fromtimestamp(int(created), datetime.timezone.utc).date().isoformat()
+        ts = int(created)
+        if ts <= 0:
+            return ""
+        return datetime.datetime.fromtimestamp(ts, datetime.timezone.utc).date().isoformat()
     except (TypeError, ValueError, OverflowError, OSError):
         return ""
 

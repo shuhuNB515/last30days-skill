@@ -358,6 +358,27 @@ def test_parse_tolerates_huge_engagement_counts():
     assert 0 <= item["relevance"] <= 1
 
 
+def test_parse_ignores_bool_counters_missing_ids_and_malformed_nested_fields():
+    valid = _row(42, "Claude Code", likes=True, comments=True)["result_model"]
+    valid["category"] = "unexpected-string"
+    valid["author_user_info"] = ["not-a-dict"]
+    valid["tags"] = "not-a-list"
+    missing_id = {"article_info": {"title": "No ID", "ctime": _ts("2026-11-20")}}
+    bool_id = {"article_id": True, "article_info": {"title": "Bool ID", "ctime": _ts("2026-11-20")}}
+    items = juejin.parse_juejin_response(
+        {"articles": [None, "junk", missing_id, bool_id, valid]},
+        query="claude code",
+    )
+    assert [it["id"] for it in items] == ["42"]
+    assert items[0]["url"] == "https://juejin.cn/post/42"
+    assert items[0]["engagement"]["likes"] == 0
+    assert items[0]["engagement"]["comments"] == 0
+    assert items[0]["metadata"]["category"] == ""
+    assert items[0]["metadata"]["tags"] == []
+    assert juejin._comment_date(True) == ""
+    assert juejin._comment_date(0) == ""
+
+
 def test_normalized_item_uses_juejin_container():
     [item] = _source_items([_row(1, "Claude Code 体验", brief="claude code 很好用")])
     assert item.source == "juejin"

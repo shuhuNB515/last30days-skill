@@ -1,0 +1,1 @@
+Fixed `juejin._int` and `juejin._comment_date` to treat booleans as absent rather than `1`, and hardened `parse_juejin_response` to skip rows missing a valid `article_id` and tolerate non-dict nested fields (`article_info`, `author_user_info`, `category`, `tags`).

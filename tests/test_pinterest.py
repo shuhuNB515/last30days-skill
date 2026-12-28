@@ -103,6 +103,25 @@ class TestPinterestDates(unittest.TestCase):
             result = pinterest.search_pinterest("desk", "2026-05-01", "2026-05-31", "quick", "fake")
         self.assertEqual([i["pin_id"] for i in result["items"]], ["new"])
 
+    def test_null_id_and_non_int_engagement_counts_do_not_crash_sort(self):
+        pins = [
+            {"id": None, "save_count": "12", "comment_count": "3"},
+            {"id": "p2", "save_count": "not-a-number", "comment_count": True},
+            {"id": True, "save_count": 5, "comment_count": -4},
+        ]
+        with patch.object(pinterest.http, "get", return_value={"pins": pins}):
+            result = pinterest.search_pinterest("desk", "2026-05-01", "2026-05-31", "quick", "fake")
+        items = result["items"]
+        self.assertEqual([i["pin_id"] for i in items], ["", "", "p2"])
+        self.assertEqual(items[0]["engagement"], {"saves": 12, "comments": 3})
+        self.assertEqual(items[1]["engagement"], {"saves": 5, "comments": 0})
+        self.assertEqual(items[2]["engagement"], {"saves": 0, "comments": 0})
+
+    def test_non_dict_http_payload_returns_empty_items(self):
+        with patch.object(pinterest.http, "get", return_value=["unexpected"]):
+            result = pinterest.search_pinterest("desk", "2026-05-01", "2026-05-31", "quick", "fake")
+        self.assertEqual(result["items"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

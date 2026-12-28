@@ -57,6 +57,27 @@ def _created_day(value: Any) -> Optional[str]:
         return None
 
 
+def _nonneg_int(val: Any) -> int:
+    if isinstance(val, bool) or val is None:
+        return 0
+    if isinstance(val, (int, float)):
+        if val != val or val == float("inf") or val == float("-inf"):
+            return 0
+        return max(0, int(val))
+    if isinstance(val, str):
+        s = val.strip()
+        if not s:
+            return 0
+        try:
+            n = float(s)
+        except ValueError:
+            return 0
+        if n != n or n == float("inf") or n == float("-inf"):
+            return 0
+        return max(0, int(n))
+    return 0
+
+
 def _parse_items(raw_items: List[Dict[str, Any]], core_topic: str) -> List[Dict[str, Any]]:
     """Parse raw Pinterest items into normalized dicts.
 
@@ -68,11 +89,14 @@ def _parse_items(raw_items: List[Dict[str, Any]], core_topic: str) -> List[Dict[
         if not isinstance(raw, dict):
             continue
 
-        pin_id = str(raw.get("id", raw.get("pin_id", "")))
+        raw_id = raw.get("id")
+        if raw_id is None:
+            raw_id = raw.get("pin_id")
+        pin_id = "" if raw_id is None or isinstance(raw_id, bool) else str(raw_id)
         description = str(raw.get("description") or raw.get("title") or "")
 
-        save_count = raw.get("save_count") or raw.get("saves") or raw.get("repin_count") or 0
-        comment_count = raw.get("comment_count") or raw.get("comments") or 0
+        save_count = _nonneg_int(raw.get("save_count") or raw.get("saves") or raw.get("repin_count"))
+        comment_count = _nonneg_int(raw.get("comment_count") or raw.get("comments"))
 
         pinner = raw.get("pinner") or raw.get("creator") or raw.get("user") or {}
         if isinstance(pinner, dict):
@@ -162,7 +186,11 @@ def search_pinterest(
         _log(f"ScrapeCreators error: {type(e).__name__}: {safe_err}")
         return {"items": [], "error": f"{type(e).__name__}: {safe_err}"}
 
-    raw_items = data.get("pins") or data.get("results") or data.get("data") or data.get("items") or []
+    raw_items = (
+        data.get("pins") or data.get("results") or data.get("data") or data.get("items") or []
+        if isinstance(data, dict)
+        else []
+    )
 
     items = [
         item for item in _parse_items(raw_items, core_topic)

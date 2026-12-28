@@ -1,0 +1,1 @@
+Fixed `techmeme._techmeme_date` and `techmeme._record_iso_date` to validate ISO dates against the calendar via `datetime.date.fromisoformat`, and matched existing `date:` query operators case-insensitively in `_build_search_args`.

@@ -33,6 +33,7 @@ result set, not a decode failure. Publication-name header rows (very short
 
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import re
@@ -95,12 +96,25 @@ def _is_available() -> bool:
     return shutil.which(CLI_BIN) is not None
 
 
+def _parse_iso_date(value: Any) -> datetime.date | None:
+    """Parse a strict YYYY-MM-DD calendar date, returning None for impossible dates."""
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not _ISO_DATE_RE.match(text):
+        return None
+    try:
+        return datetime.date.fromisoformat(text)
+    except ValueError:
+        return None
+
+
 def _techmeme_date(iso: str) -> str | None:
     """ISO YYYY-MM-DD as Techmeme's M/D/YY (no zero padding), else None."""
-    if not isinstance(iso, str) or not _ISO_DATE_RE.match(iso.strip()):
+    parsed = _parse_iso_date(iso)
+    if parsed is None:
         return None
-    year, month, day = (int(part) for part in iso.strip().split("-"))
-    return f"{month}/{day}/{year % 100:02d}"
+    return f"{parsed.month}/{parsed.day}/{parsed.year % 100:02d}"
 
 
 def _date_clause(from_date: str | None, to_date: str | None) -> str:
@@ -134,7 +148,7 @@ def _build_search_args(
 ) -> List[str]:
     query = topic
     clause = _date_clause(from_date, to_date)
-    if clause and not any(token.startswith("date:") for token in topic.split()):
+    if clause and not any(token.lower().startswith("date:") for token in topic.split()):
         query = f"{topic} {clause}"
     args = [CLI_BIN, "search", "--json"]
     if pages > 1:
@@ -161,10 +175,8 @@ def _record_iso_date(rec: Dict[str, Any]) -> str | None:
     Old binaries emit no ``date`` key; current binaries emit ``""`` when
     Techmeme's markup was unparseable. Anything that isn't a clean ISO date is
     treated as absent."""
-    value = rec.get("date")
-    if isinstance(value, str) and _ISO_DATE_RE.match(value.strip()):
-        return value.strip()
-    return None
+    parsed = _parse_iso_date(rec.get("date"))
+    return parsed.isoformat() if parsed is not None else None
 
 
 def _run_cli(cmd: List[str], timeout: int) -> Dict[str, Any]:

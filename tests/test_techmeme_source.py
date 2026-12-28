@@ -82,6 +82,10 @@ def test_no_date_clause_without_a_valid_window():
     assert techmeme._build_search_args("AI")[-2:] == ["--", "AI"]
     assert techmeme._build_search_args("AI", "2026-06-01", None)[-2:] == ["--", "AI"]
     assert techmeme._build_search_args("AI", "June 1", "2026-06-27")[-2:] == ["--", "AI"]
+    assert techmeme._build_search_args("AI", "2026-02-30", "2026-06-27")[-2:] == ["--", "AI"]
+    assert techmeme._build_search_args("AI", "2026-06-01", "2026-13-45")[-2:] == ["--", "AI"]
+    assert techmeme._record_iso_date({"date": "2026-02-30"}) is None
+    assert techmeme._record_iso_date({"date": "2026-13-45"}) is None
 
 
 def test_update_headline_still_gets_the_date_window():
@@ -89,7 +93,11 @@ def test_update_headline_still_gets_the_date_window():
     assert args[-2:] == ["--", "iOS update: battery drain date:[12/1/26 TO 12/15/26]"]
 
 
-@pytest.mark.parametrize("topic", ["AI date:[1/1/26 TO 2/1/26]", "date:[1/1/26 TO 2/1/26] AI"])
+@pytest.mark.parametrize("topic", [
+    "AI date:[1/1/26 TO 2/1/26]",
+    "date:[1/1/26 TO 2/1/26] AI",
+    "AI DATE:[1/1/26 TO 2/1/26]",
+])
 def test_topic_with_its_own_date_operator_is_left_alone(topic):
     args = techmeme._build_search_args(topic, "2026-06-01", "2026-06-27")
     assert args[-2:] == ["--", topic]

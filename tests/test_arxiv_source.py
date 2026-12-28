@@ -463,3 +463,18 @@ def test_real_cli_error_does_not_trigger_unquoted_retry(monkeypatch):
     resp = arxiv.search_arxiv("topic", "2026-06-01", "2026-06-27")
     assert resp["results"] == [] and "boom" in resp["error"]
     assert len(calls) == 1
+
+
+def test_parse_arxiv_normalizes_timezone_offsets_to_utc():
+    entries = [
+        _entry("Late UTC-5", "2026-06-27T23:30:00-05:00"),
+        _entry("Early UTC+2", "2026-06-27T01:00:00+02:00"),
+    ]
+    parsed = arxiv.parse_arxiv_response(
+        {"results": entries},
+        today=datetime(2026, 6, 27, tzinfo=timezone.utc),
+        to_date="2026-06-27",
+    )
+    assert [(item["title"], item["date"]) for item in parsed] == [
+        ("Early UTC+2", "2026-06-26")
+    ]

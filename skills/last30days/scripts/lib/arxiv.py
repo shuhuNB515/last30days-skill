@@ -235,8 +235,8 @@ def _parse_timestamp(timestamp: Optional[str]) -> Optional[datetime]:
     except ValueError:
         return None
     if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=timezone.utc)
-    return dt
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
 
 
 def _alternate_url(entry: Dict[str, Any]) -> str:

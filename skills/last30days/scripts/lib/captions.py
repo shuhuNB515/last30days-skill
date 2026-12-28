@@ -26,7 +26,7 @@ def transcript_text(value: object, *, dedupe_lines: bool = False) -> str:
     if not isinstance(value, str):
         return ""
 
-    text = value.strip().removeprefix("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
+    text = value.lstrip().removeprefix("\ufeff").strip().replace("\r\n", "\n").replace("\r", "\n")
     timed = _TIMING.search(text) is not None
     if not timed and not _HEADER.match(text):
         return " ".join(text.split())
@@ -57,6 +57,8 @@ def transcript_text(value: object, *, dedupe_lines: bool = False) -> str:
 
 def limit_words(text: str, limit: int) -> str:
     """Clip the caption at its source word or character boundary."""
+    if limit <= 0:
+        return ""
     extra = next(islice(cjk.caption_word_spans(text), limit, None), None)
     return text if extra is None else text[:extra[0]].rstrip() + "..."
 

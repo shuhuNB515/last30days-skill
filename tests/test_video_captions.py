@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from lib import http, instagram, tiktok, youtube_yt
+from lib import captions, http, instagram, tiktok, youtube_yt
 
 
 WRITTEN = "A written description of the coffee grinder."
@@ -110,3 +110,13 @@ def test_the_caption_budget_preserves_original_mixed_script_words(monkeypatch):
     text = "磨豆机Model42研磨颗粒比较均匀"
     monkeypatch.setattr(tiktok, "CAPTION_MAX_WORDS", 4)
     assert _tiktok(monkeypatch, {"transcript": text}) == ("磨豆机Model42研磨...", True)
+
+
+def test_bom_followed_by_whitespace_before_webvtt_header_is_parsed():
+    vtt = "\ufeff  \nWEBVTT\nKind: captions\n\n00:00:01.000 --> 00:00:03.000\nHello world\n"
+    assert captions.transcript_text(vtt) == "Hello world"
+
+
+@pytest.mark.parametrize("limit", [0, -1])
+def test_limit_words_handles_non_positive_limit(limit):
+    assert captions.limit_words("Hello world", limit) == ""

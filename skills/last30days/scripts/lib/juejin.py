@@ -547,6 +547,69 @@ def _bilibili_comments(aid, author_id, deadline=None, cutoff=None):
     return sorted(comments, key=lambda c: c["likes"], reverse=True)[:MAX_COMMENTS]
 
 
+_ZHIHU_COMMENT_RESOURCES = {
+    "answer": "answers",
+    "article": "articles",
+    "question": "questions",
+    "zvideo": "zvideos",
+    "video": "zvideos",
+}
+
+
+def zhihu_comments(
+    item_id: str | int,
+    author_id: str = "",
+    deadline: float | None = None,
+    kind: str = "answer",
+    cutoff: str | None = None,
+) -> list[dict[str, Any]]:
+    """Return top community comments for a Zhihu answer, article, question, or zvideo.
+
+    Uses Zhihu's comment_v5 root comment API (ordered by score), strips inline
+    HTML, filters author self-replies and post-cutoff historical comments, and
+    returns up to ``MAX_COMMENTS`` rows ranked by likes.
+    """
+    resource = _ZHIHU_COMMENT_RESOURCES.get(str(kind or "").lower())
+    clean_id = str(item_id or "").strip()
+    if not resource or not clean_id.isdecimal():
+        return []
+    if deadline is not None and time.monotonic() >= deadline:
+        return []
+    url = f"https://www.zhihu.com/api/v4/comment_v5/{resource}/{clean_id}/root_comment"
+    try:
+        data = _get(url, {"order_by": "score", "limit": 20}, deadline)
+        rows = _rows(data.get("data"))
+    except Exception as exc:
+        log.source_log("Zhihu", f"comments failed for {kind} {clean_id}: {exc}", tty_only=False)
+        return []
+    comments: list[dict[str, Any]] = []
+    author_key = str(author_id or "").strip()
+    for row in rows:
+        day = _comment_date(row.get("created_time") or row.get("created"))
+        if cutoff and (not day or day > cutoff):
+            continue
+        author_obj = _obj(row.get("author"))
+        member = _obj(author_obj.get("member")) or author_obj
+        comment_author_id = str(member.get("id") or member.get("url_token") or "").strip()
+        if row.get("is_author") is True or (author_key and comment_author_id == author_key):
+            continue
+        raw_content = re.sub(r"<[^>]*>", "", str(row.get("content") or ""))
+        text = _clean(raw_content)
+        if not text:
+            continue
+        likes_raw = row.get("like_count")
+        if likes_raw is None:
+            likes_raw = row.get("vote_count")
+        comments.append({
+            "author": _clean(member.get("name")),
+            "text": text[:300] + "..." if len(text) > 300 else text,
+            "likes": _int(likes_raw),
+            "date": day,
+        })
+    comments.sort(key=lambda c: c["likes"], reverse=True)
+    return comments[:MAX_COMMENTS]
+
+
 def enrich_source_items(
     items: list[Any],
     top_k: int = ENRICH_LIMIT,
@@ -586,9 +649,18 @@ def enrich_source_items(
     futures = {}
     for item in targets:
         metadata = item.metadata or {}
-        fetch = _bilibili_comments if source == "bilibili" else _fetch_comments
-        key = metadata.get("aid") if source == "bilibili" else item.item_id
-        futures[http.submit_with_context(executor, fetch, key, metadata.get("author_id", ""), **options)] = item
+        item_options = dict(options)
+        if source == "bilibili":
+            fetch = _bilibili_comments
+            key = metadata.get("aid")
+        elif source == "zhihu":
+            fetch = zhihu_comments
+            key = item.item_id
+            item_options["kind"] = metadata.get("type") or "answer"
+        else:
+            fetch = _fetch_comments
+            key = item.item_id
+        futures[http.submit_with_context(executor, fetch, key, metadata.get("author_id", ""), **item_options)] = item
     try:
         for future in as_completed(futures, timeout=wait_budget):
             item = futures[future]
@@ -604,6 +676,8 @@ def enrich_source_items(
     attached = sum(1 for item in targets if item.metadata.get("top_comments"))
     if source == "bilibili":
         log.source_log("Bilibili", f"attached comments to {attached} of {len(targets)} videos", tty_only=False)
+    elif source == "zhihu":
+        log.source_log("Zhihu", f"attached comments to {attached} of {len(targets)} items", tty_only=False)
     else:
         _log(f"attached comments to {attached} of {len(targets)} top articles")
     return items

@@ -5063,7 +5063,7 @@ def _finalize_items_by_source(
                 http.fixture_source_record(enrichment_request, [])
             for item in items:
                 item.metadata = reddit_enrich.comments_through(item.metadata, to_date)
-        if source in ("devto", "v2ex", "juejin", "bilibili") and items and not mock:
+        if source in ("devto", "v2ex", "juejin", "bilibili", "zhihu") and items and not mock:
             cutoff = dates.historical_cutoff(to_date)
             if cutoff:
                 enrichment_request["comment_cutoff"] = cutoff

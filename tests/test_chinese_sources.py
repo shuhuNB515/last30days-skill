@@ -154,9 +154,65 @@ def test_bilibili_comments(monkeypatch):
     assert [(c["author"], c["excerpt"], c["score"]) for c in comments] == [("reader", "hello", 6)]
 
 
-@pytest.mark.parametrize("source", ["v2ex", "juejin", "bilibili"])
+def test_zhihu_comments_enrichment(monkeypatch):
+    calls = []
+
+    def get(method, url, **kwargs):
+        calls.append(url)
+        if "/search_v3" in url:
+            answer = {
+                "id": 101, "type": "answer", "question": {"id": 202, "title": "cats"},
+                "created_time": STAMP, "excerpt": "cats guide", "comment_count": 3,
+                "author": {"id": "op-1", "name": "op"},
+            }
+            article = {
+                "id": 303, "type": "article", "title": "cats article",
+                "created_time": STAMP, "excerpt": "cats deep dive", "comment_count": 2,
+                "author": {"id": "op-2", "name": "op2"},
+            }
+            return {"data": [{"object": answer}, {"object": article}], "paging": {"is_end": True}}
+        if "/comment_v5/answers/101/root_comment" in url:
+            return {"data": [
+                {"author": {"id": "op-1", "name": "op"}, "content": "<p>self reply</p>", "like_count": 99, "created_time": STAMP},
+                {"author": {"id": "u-flag", "name": "op-flag"}, "is_author": True, "content": "flagged author", "like_count": 50, "created_time": STAMP},
+                {"author": {"id": "u2", "name": "alice"}, "content": "<p>great &amp; <b>clear</b> answer</p>", "like_count": 12, "created_time": STAMP},
+                {"author": {"member": {"id": "u3", "name": "bob"}}, "content": "v4 fallback", "vote_count": 20, "created_time": STAMP},
+                {"author": {"id": "u4", "name": "empty"}, "content": "<br/>  ", "like_count": 30, "created_time": STAMP},
+            ]}
+        if "/comment_v5/articles/303/root_comment" in url:
+            return {"data": [
+                {"author": {"id": "u5", "name": "carol"}, "content": "article comment", "like_count": 7, "created_time": STAMP},
+            ]}
+        raise AssertionError(f"unexpected url: {url}")
+
+    monkeypatch.setattr(juejin.http, "request", get)
+    rows, _ = _retrieve("zhihu")
+    items = normalize.normalize_source_items("zhihu", rows, *WINDOW)
+    juejin.enrich_source_items(items, source="zhihu")
+
+    by_id = {item.item_id: item for item in items}
+    answer_comments = by_id["101"].metadata["top_comments"]
+    assert [(c["author"], c["excerpt"], c["score"]) for c in answer_comments] == [
+        ("bob", "v4 fallback", 20),
+        ("alice", "great & clear answer", 12),
+    ]
+    article_comments = by_id["303"].metadata["top_comments"]
+    assert [(c["author"], c["excerpt"], c["score"]) for c in article_comments] == [
+        ("carol", "article comment", 7),
+    ]
+
+    # Guard cases: invalid kind, non-decimal id, expired deadline, and API failure degrade to []
+    assert juejin.zhihu_comments("101", kind="unknown") == []
+    assert juejin.zhihu_comments("not-a-number", kind="answer") == []
+    assert juejin.zhihu_comments("101", deadline=0.0, kind="answer") == []
+
+    monkeypatch.setattr(juejin.http, "request", lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("boom")))
+    assert juejin.zhihu_comments("101", kind="zvideo") == []
+
+
+@pytest.mark.parametrize("source", ["v2ex", "juejin", "bilibili", "zhihu"])
 def test_historical_comments_apply_cutoff_before_selecting_top_five(monkeypatch, tmp_path, source):
-    # V2EX prioritizes direct replies over mentions. The other two rank by likes.
+    # V2EX prioritizes direct replies over mentions. The other three rank by likes.
     early = "@op on cutoff" if source == "v2ex" else "on cutoff"
     replies = [(early, STAMP + 86399, 1), ("undated", None, 9)] + [
         (f"later {i}", STAMP + 86400 + i, 8) for i in range(5)
@@ -172,6 +228,12 @@ def test_historical_comments_apply_cutoff_before_selecting_top_five(monkeypatch,
                  "comment_info": {"comment_content": text, "ctime": ts, "digg_count": likes}}
                 for text, ts, likes in replies
             ]}
+        if source == "zhihu":
+            return {"data": [
+                {"author": {"id": "u1", "name": "reader"},
+                 "content": text, "created_time": ts, "like_count": likes}
+                for text, ts, likes in replies
+            ]}
         return {"code": 0, "data": {"replies": [
             {"content": {"message": text}, "ctime": ts, "like": likes}
             for text, ts, likes in replies
@@ -182,7 +244,8 @@ def test_historical_comments_apply_cutoff_before_selecting_top_five(monkeypatch,
     def comments(to_date):
         item = schema.SourceItem(
             item_id="42", source=source, title="cats", body="", url="", published_at=WINDOW[0],
-            engagement={"comments": len(replies)}, metadata={"aid": 42},
+            engagement={"comments": len(replies)},
+            metadata={"aid": 42, "type": "answer"},
         )
         result = pipeline._finalize_items_by_source({source: [item]}, to_date=to_date)
         return [(c["excerpt"], c["date"]) for c in result[source][0].metadata["top_comments"]]

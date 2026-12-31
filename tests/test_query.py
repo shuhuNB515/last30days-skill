@@ -346,5 +346,66 @@ class TestChineseQueryIntent(unittest.TestCase):
                 )
 
 
+class TestChineseCoreSubject(unittest.TestCase):
+    """Tests for CJK framing and noise stripping in extract_core_subject() (#2073)."""
+
+    def test_cjk_prefixes_ordered_longest_first(self):
+        from lib.query import CJK_PREFIXES
+
+        for i, shorter in enumerate(CJK_PREFIXES):
+            for longer in CJK_PREFIXES[i + 1:]:
+                self.assertFalse(
+                    longer.startswith(shorter),
+                    f"{shorter!r} is listed before {longer!r} and would shadow it",
+                )
+
+    def test_cjk_suffixes_ordered_longest_first(self):
+        from lib.query import CJK_SUFFIXES
+
+        for i, shorter in enumerate(CJK_SUFFIXES):
+            for longer in CJK_SUFFIXES[i + 1:]:
+                self.assertFalse(
+                    longer.endswith(shorter),
+                    f"{shorter!r} is listed before {longer!r} and would shadow it",
+                )
+
+    def test_strips_cjk_question_and_noise_framing(self):
+        cases = {
+            "最新的比亚迪销量怎么样": "比亚迪销量",
+            "怎么安装 Docker": "安装 docker",
+            "怎么配置代理？": "配置代理",
+            "如何使用 Cursor？": "cursor",
+            "对比 Claude Code 和 Codex": "claude code codex",
+            "请问最近30天关于 DeepSeek 的最新消息？": "deepseek",
+            "最好的 AI 编程工具推荐": "ai 编程工具",
+            "什么是 MCP 协议？": "mcp 协议",
+            "Claude Code 和 Codex 哪个好用？": "claude code codex",
+            "最新评测：小米 SU7 Ultra": "小米 su7 ultra",
+        }
+        for topic, expected in cases.items():
+            with self.subTest(topic=topic):
+                self.assertEqual(extract_core_subject(topic), expected)
+
+    def test_preserves_clean_cjk_entities_and_internal_particles(self):
+        self.assertEqual(extract_core_subject("比亚迪销量"), "比亚迪销量")
+        self.assertEqual(extract_core_subject("人工智能的未来"), "人工智能的未来")
+        self.assertEqual(extract_core_subject("MacBook Pro 配置和价格"), "macbook pro 配置和价格")
+
+    def test_all_noise_cjk_falls_back_non_empty(self):
+        result = extract_core_subject("最新热门怎么样？")
+        self.assertTrue(len(result) > 0)
+        self.assertFalse(result.endswith("？"))
+
+    def test_custom_empty_noise_preserves_cjk_clauses_unless_strip_suffixes(self):
+        self.assertEqual(
+            extract_core_subject("Claude Code 最佳实践", noise=frozenset()),
+            "claude code 最佳实践",
+        )
+        self.assertEqual(
+            extract_core_subject("Claude Code 最佳实践", noise=frozenset(), strip_suffixes=True),
+            "claude code",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

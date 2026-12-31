@@ -4,6 +4,8 @@ extraction, and compound term detection. Used by all search modules."""
 import re
 from typing import FrozenSet, List, Optional, Set
 
+from . import cjk
+
 PREFIXES = [
     'what are the best', 'what is the best', 'what are the latest',
     'what are people saying about', 'what do people think about',
@@ -19,6 +21,41 @@ SUFFIXES = [
     'best practices', 'use cases', 'prompt techniques',
     'prompting techniques', 'prompting tips',
 ]
+
+# Unspaced Chinese question/meta framing (ordered longest-first so shorter
+# prefixes never shadow longer ones). Applied on the default NOISE_WORDS path
+# because Chinese clauses lack spaces between framing words and entities.
+CJK_PREFIXES = (
+    '大家怎么评价', '人们怎么评价', '最近30天关于', '请问怎么使用', '请问如何使用',
+    '近30天关于', '请问什么是', '帮我查一下', '最受欢迎的',
+    '最近30天', '大家觉得', '请问如何', '请问怎么', '怎么使用', '如何使用',
+    '怎样使用', '如何看待', '怎么评价', '推荐一下', '推荐几个', '最热门的',
+    '最新评测', '近30天', '帮我查', '查一下', '怎么用', '如何用', '怎么看',
+    '什么是', '什么叫', '有哪些', '最新的', '最好的', '最火的',
+    '请问', '对比', '最新', '最好', '热门', '关于', '如何', '怎么', '怎样',
+)
+
+CJK_MULTIWORD_SUFFIXES = (
+    '最佳实践', '使用技巧', '使用案例', '使用教程', '使用指南', '避坑指南',
+)
+
+CJK_SUFFIXES = CJK_MULTIWORD_SUFFIXES + (
+    '最新消息', '最新动态', '最新进展', '最新评测', '最新评价',
+    '有什么区别', '区别是什么', '值得入手吗', '买哪个好', '哪个好用',
+    '有什么用', '值得买吗', '怎么样啊', '最新新闻',
+    '值得吗', '好用吗', '靠谱吗', '怎么样', '推荐吗', '怎么选', '哪个好', '怎么看',
+    '评测', '评价', '点评', '推荐', '教程', '指南', '攻略', '技巧',
+    '新闻', '消息', '动态', '吗', '呢', '吧',
+)
+
+CJK_NOISE_WORDS = frozenset({
+    '和', '与', '與', '及', '以及', '还是', '或者', '的', '了', '吗', '呢', '吧',
+    '对比', '比较', '最新', '最好', '热门', '推荐', '评测', '评价', '点评',
+    '怎么样', '怎么', '如何', '什么', '请问', '关于', '最近',
+})
+
+_TRAILING_PUNCT = '?!.？！。，、；：'
+_LEADING_CJK_PUNCT = ' \t:：、,，'
 
 NOISE_WORDS = frozenset({
     'a', 'an', 'the', 'is', 'are', 'was', 'were', 'and', 'or',
@@ -59,6 +96,55 @@ VIRAL_NOISE = SOCIAL_NOISE | frozenset({
 })
 
 
+def _strip_cjk_framing(
+    text: str,
+    *,
+    strip_default_noise: bool,
+    strip_suffixes: bool,
+) -> str:
+    """Strip unspaced Chinese question/meta prefixes and suffixes safely.
+
+    Never strips a prefix or suffix if doing so would empty the query, and
+    never slices inside a core entity by rejoining character bigrams.
+    """
+    current = text
+    if strip_default_noise:
+        for _ in range(3):
+            matched = False
+            for prefix in CJK_PREFIXES:
+                if current.startswith(prefix):
+                    remainder = current[len(prefix):].lstrip(_LEADING_CJK_PUNCT)
+                    if remainder:
+                        current = remainder
+                        matched = True
+                        break
+            if not matched:
+                break
+
+    suffix_pool = CJK_SUFFIXES if strip_default_noise else (
+        CJK_MULTIWORD_SUFFIXES if strip_suffixes else ()
+    )
+    if suffix_pool:
+        for _ in range(2):
+            matched = False
+            for suffix in suffix_pool:
+                if current.endswith(suffix):
+                    remainder = current[:-len(suffix)].rstrip(_TRAILING_PUNCT + ' \t')
+                    if remainder:
+                        current = remainder
+                        matched = True
+                        # Removing a trailing noun like "最新消息" from
+                        # "DeepSeek 的最新消息" leaves a dangling "的".
+                        if strip_default_noise and current.endswith('的') and len(current) > 1:
+                            trimmed = current[:-1].rstrip()
+                            if trimmed:
+                                current = trimmed
+                        break
+            if not matched:
+                break
+    return current
+
+
 def extract_core_subject(
     topic: str,
     *,
@@ -83,7 +169,9 @@ def extract_core_subject(
     text = topic.lower().strip()
     if not text:
         return text
-    text = text.rstrip('?!.').strip() or text
+    has_cjk = cjk.has_cjk(text)
+    punct = _TRAILING_PUNCT if has_cjk else '?!.'
+    text = text.rstrip(punct).strip() or text
 
     for p in PREFIXES:
         if text.startswith(p + ' '):
@@ -96,7 +184,17 @@ def extract_core_subject(
                 text = text[:-len(s)].strip()
                 break
 
-    noise_set = noise if noise is not None else NOISE_WORDS
+    if has_cjk:
+        text = _strip_cjk_framing(
+            text,
+            strip_default_noise=(noise is None),
+            strip_suffixes=strip_suffixes,
+        )
+
+    noise_set = (
+        (NOISE_WORDS | CJK_NOISE_WORDS) if (noise is None and has_cjk)
+        else (noise if noise is not None else NOISE_WORDS)
+    )
     words = text.split()
     filtered = [w for w in words if w not in noise_set]
 
@@ -104,7 +202,7 @@ def extract_core_subject(
         filtered = filtered[:max_words]
 
     result = ' '.join(filtered) if filtered else text
-    return result.rstrip('?!.') if not max_words else (result or topic.lower().strip())
+    return result.rstrip(punct) if not max_words else (result or topic.lower().strip())
 
 
 # Chinese has no word boundaries, so these are substring patterns. 比较 and 概率
